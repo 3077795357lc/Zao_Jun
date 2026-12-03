@@ -54,17 +54,59 @@ dkms.conf
 # debug information files
 *.dwo
 
-# 本地参考图片（非项目内容，不推送到仓库）
+# 本地参考图片
 image.png
 image copy.png
 
-# 交叉编译产物（build/main_arm 等，不推送到仓库）
+# 交叉编译产物
 /usrcode/build/
+/usrcode/test/audio_phase0/build/
+/usrcode/test/audio_phase1/build/
+/usrcode/test/audio_phase2/build/
+/usrcode/test/audio_phase3/build/
+/usrcode/test/audio_phase4/build/
 
-# 历史测试用可执行文件（无扩展名，不是源码）
+# 历史测试用可执行文件
 /usrcode/main
 /usrcode/main_arm
 /usrcode/demo
+/usrcode/audio_beep_demo.c
+/usrcode/camera_capture_demo.c
 /usrcode/hardware/demo
 /usrcode/hardware/dht11_test_my
 /usrcode/hardware/dht11_drv_poll.c
+
+
+# 本地参考资料 / 第三方驱动 / 开发板原始文件
+/hareware_resource/
+/ov2640/
+/imx6ull-14x14-evk.dts
+/doc
+/.zj_tmp
+
+# ---- 仓库卫生（2026-12-03）----
+# Node 依赖，只在本地开发辅助用，25M
+/node_modules/
+
+# 音频分阶段测试工程（9.4M），不进主仓库，本地保留
+/usrcode/test/
+
+# 编辑器/工具临时文件
+.vscode/settings.json
+agent.md
+
+# 误留的副本文件与中文临时笔记
+
+# Qt 构建产物（Makefile 由 qmake 生成，不进仓库）
+/usrcode/build/
+/usrcode/ui/build/
+/usrcode/ui/Makefile
+/usrcode/ui/.qmake.stash
+/usrcode/ui/*.o
+/usrcode/ui/moc_*
+/usrcode/ui/qrc_*
+# 误留的副本文件（带空格，用 ? 匹配）
+/usrcode/net/* copy.c
+/usrcode/**/* copy.c
+# 中文临时笔记（含省略号）
+/现在的项目情况是*
