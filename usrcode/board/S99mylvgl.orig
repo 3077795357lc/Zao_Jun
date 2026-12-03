@@ -1,0 +1,38 @@
+#!/bin/sh
+
+# S99mylvgl —— 自启 LV）
+
+start() {
+        echo "Starting LVGL GUI: "
+        # 1) 先释放 framebuffer（psplash 占着 /dev/fb0）
+        killall psplash 2>/dev/null
+        # 2) 后台守护启动，记录 PID
+        start-stop-daemon -S -q -m -b -p /var/run/lvgl_gui.pid \
+                        -x /root/main_arm
+        [ $? = 0 ] && echo "OK" || echo "FAIL"
+}
+
+stop() {
+        echo "Stopping LVGL GUI: "
+        start-stop-daemon -K -q -p /var/run/lvgl_gui.pid \
+                          -x /root/main_arm
+        [ $? = 0 ] && echo "OK" || echo "FAIL"
+}
+
+case "$1" in
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
+    restart|reload)
+        stop
+        start
+        ;;
+  *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+esac
+
+exit $?

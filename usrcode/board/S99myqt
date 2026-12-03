@@ -1,0 +1,84 @@
+#!/bin/sh
+#
+# S99myqt -- 开机自启 Qt 版板端界面
+#
+# 取代原来的 S99mylvgl（LVGL / main_arm）。S99mylvgl 已被改名禁用。
+#
+# 回滚到 LVGL：
+#     mv /etc/init.d/S99myqt.disabled   /etc/init.d/S99myqt
+#     mv /etc/init.d/S99mylvgl.disabled /etc/init.d/S99mylvgl
+#     chmod 755 /etc/init.d/S99mylvgl /etc/init.d/S99myqt
+#     reboot
+#
+# 原脚本备份在 /root/autostart_backup_20261203/
+
+APP=/root/qt_app
+PIDFILE=/var/run/qt_gui.pid
+
+# 6ULL 无 GPU，Qt 必须走 linuxfb；缺了会退回 eglfs 直接 abort
+export QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0
+export QT_QPA_FONTDIR=/usr/lib/fonts
+export XDG_RUNTIME_DIR=/tmp/runtime-root
+
+# 触摸由应用内 evdevtouch 适配层直接读 /dev/input/event1 注入。
+# 这里刻意不设置 QT_QPA_GENERIC_PLUGINS=evdevtouch，
+# 否则插件会和自研输入层抢同一个设备。
+
+start() {
+	echo -n "Starting Qt GUI: "
+
+	if [ ! -x "$APP" ]; then
+		echo "FAIL (not found: $APP)"
+		return 1
+	fi
+
+	# 释放 framebuffer：psplash 进度条占着 /dev/fb0
+	killall psplash 2>/dev/null
+
+	# 关掉 fbcon 光标闪烁
+	echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null
+
+	mkdir -p /tmp/runtime-root
+	chmod 700 /tmp/runtime-root
+
+	start-stop-daemon -S -q -m -b -p "$PIDFILE" -x "$APP"
+	[ $? = 0 ] && echo "OK" || echo "FAIL"
+}
+
+stop() {
+	echo -n "Stopping Qt GUI: "
+	start-stop-daemon -K -q -p "$PIDFILE" -x "$APP"
+	rm -f "$PIDFILE"
+	echo "OK"
+}
+
+status() {
+	if [ -f "$PIDFILE" ] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; then
+		echo "Qt GUI running (pid $(cat $PIDFILE))"
+	else
+		echo "Qt GUI not running"
+	fi
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart|reload)
+		stop
+		sleep 1
+		start
+		;;
+	status)
+		status
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|status}"
+		exit 1
+		;;
+esac
+
+exit $?
