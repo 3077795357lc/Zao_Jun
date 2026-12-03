@@ -1,0 +1,54 @@
+# Business-layer static library (pure C, no LVGL, no UI)
+#
+# Location: usrcode/ui/Makefile.business
+# The sources live in usrcode/, i.e. two levels up from this file.
+#
+# Usage:
+#   cd usrcode/ui && make -f Makefile.business
+SDK     ?= /home/lc/third_party/arm-buildroot-linux-gnueabihf_sdk-buildroot
+SYSROOT  = $(SDK)/arm-buildroot-linux-gnueabihf/sysroot
+MOSQ    ?= /home/lc/third_party/mosquitto-2.0.18
+CROSS   ?= arm-buildroot-linux-gnueabihf-
+
+CC      = $(CROSS)gcc
+AR      = $(CROSS)ar
+
+USRC     = $(abspath $(CURDIR)/..)
+
+CFLAGS   = -O2 -Wall -std=gnu99 --sysroot=$(SYSROOT) -fPIC
+CFLAGS  += -I$(USRC) -I$(USRC)/audio/third_party -I$(MOSQ)/include
+
+SRCS = $(USRC)/data/dev_status.c          \
+       $(USRC)/data/env_status.c          \
+       $(USRC)/hardware/gpio.c            \
+       $(USRC)/hardware/camera_monitor.c  \
+       $(USRC)/hardware/backlight.c       \
+       $(USRC)/net/ntp.c                  \
+       $(USRC)/net/mqtt_client.c          \
+       $(USRC)/audio/audio_player.c       \
+       $(USRC)/audio/audio_playlist.c     \
+       $(USRC)/audio/audio_output.c       \
+       $(USRC)/audio/audio_decoder.c
+
+OBJS    = $(addprefix build/,$(notdir $(SRCS:.c=.o)))
+TARGET  = build/libbusiness.a
+
+all: $(TARGET)
+
+# Source paths are outside this directory, so the %.o:%.c pattern rule
+# cannot be used; emit one explicit rule per source file instead.
+define biz_rule
+build/$(notdir $(1:.c=.o)): $(1)
+	@mkdir -p build
+	$$(CC) $$(CFLAGS) -c $$< -o $$@
+endef
+$(foreach s,$(SRCS),$(eval $(call biz_rule,$(s))))
+
+$(TARGET): $(OBJS)
+	$(AR) rcs $@ $^
+	@echo "built: $@"
+
+clean:
+	rm -f build/*.o $(TARGET)
+
+.PHONY: all clean

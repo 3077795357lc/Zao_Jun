@@ -1,80 +1,68 @@
-CROSS    ?= arm-linux-gnueabihf-
-CC        = $(CROSS)gcc
+# ============================================================================
+#  usrcode build entry
+#
+#  The GUI has been migrated from LVGL to Qt Widgets.
+#  This Makefile is a thin forwarder:
+#
+#      make               -> build the Qt GUI (default)
+#      make business      -> build the business-layer library only
+#      make deploy        -> push to the board and run it
+#      make clean         -> clean
+#      make lvgl-backup   -> how to go back to the old LVGL version
+#
+#  The LVGL version is backed up at /home/lc/lvgl_backup_20261203/
+# ============================================================================
 
-LVGL_DIR := ../lv_port_pc_vscode/lvgl
+# Qt host tools (qmake/moc/uic built by buildroot on machine B)
+QMAKE    ?= /home/lc/third_party/qt-host/bin/qmake
+MKTARGET  = linux-arm-gnueabi-g++
 
-# 第三方 MQTT 客户端库
-MOSQUITTO_DIR ?= /home/lc/third_party/mosquitto-2.0.18
+# Cross toolchain
+SDK      ?= /home/lc/third_party/arm-buildroot-linux-gnueabihf_sdk-buildroot
+export PATH := $(SDK)/bin:$(PATH)
 
-BUILD     = build
-OBJ_DIR   = $(BUILD)/obj
+BUILD   = build
+TARGET  = $(BUILD)/qt_app
 
-# lv_conf.h 在本目录；
-# -I.   供 include "lvgl/lvgl.h" 以及跨模块引用 (ui/, data/, hardware/)
-# -Iui  供 ui/ 内部互相引用 (ui_theme.h, pages/page.h)
-CFLAGS   += -O2 -g -Wall
-CFLAGS   += -std=gnu99
-CFLAGS   += -I. -Iui -I$(LVGL_DIR)/include -I$(LVGL_DIR)/src -I$(LVGL_DIR)
-CFLAGS   += -I$(MOSQUITTO_DIR)/include
-CFLAGS   += -DLV_CONF_INCLUDE_SIMPLE=1
-CFLAGS   += -Wno-unused-function -Wno-unused-variable
-
-LDFLAGS  += -static -lm -lpthread
-LDFLAGS  += $(MOSQUITTO_DIR)/lib/libmosquitto.a
-
-TARGET    = $(BUILD)/main_arm
-
-# 生成的 .o 规则在 all: 之前，需显式指定默认目标是 all
 .DEFAULT_GOAL := all
-
-# 应用层源码：入口 main.c + 界面外壳与页面 + 字体 + 数据层 + 硬件驱动
-APP_SRC   = main.c \
-            assets/fonts/heiti_32.c \
-            assets/fonts/icons_32.c \
-            ui/ui_main.c \
-            ui/pages/page_dashboard.c \
-            ui/pages/page_camera.c \
-            ui/pages/page_stub.c \
-            data/dev_status.c \
-            data/env_status.c \
-            hardware/backlight.c \
-            hardware/camera_monitor.c \
-            hardware/gpio.c \
-            net/ntp.c \
-            net/mqtt_client.c
-            
-
-LVGL_SRC := $(shell find $(LVGL_DIR)/src -name '*.c')
-ALL_SRC   = $(APP_SRC) $(LVGL_SRC)
-
-# 目标文件统一放在 obj/ 下、并镜像源码目录结构。
-# 源路径(如 ../lv_port_pc_vscode/lvgl/src/...)开头的 ../ 会被去掉，
-# 否则 $(OBJ_DIR)/%.o 会变成 obj/../lv_port_pc_vscode/...，
-# 让 make 在 build/ 根目录“越界”重建一棵伪源码树（旧版 bug）。
-OBJS      = $(foreach s,$(ALL_SRC),$(OBJ_DIR)/$(patsubst ../%,%,$(s:.c=.o)))
-DEPS      = $(OBJS:.o=.d)
-
-# 目标与源路径不再一一对应，无法用 %.o:%.c 通配规则，
-# 改为给每个源文件显式生成一条编译规则
-define compile_rule
-$(1): $(2)
-	@mkdir -p $$(dir $(1))
-	$$(CC) $$(CFLAGS) -MMD -MP -c -o $(1) $(2)
-endef
-
-$(foreach s,$(ALL_SRC),$(eval $(call compile_rule,$(OBJ_DIR)/$(patsubst ../%,%,$(s:.c=.o)),$(s))))
 
 all: $(TARGET)
 
-$(TARGET): $(OBJS)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDFLAGS)
+# ---- business layer -------------------------------------------------------
+business:
+	cd ui && $(MAKE) -f Makefile.business
+
+$(BUILD)/libbusiness.a: business
+
+# ---- Qt GUI ---------------------------------------------------------------
+# Qt project lives in ui/qt.pro; the generated Makefile goes to build/
+# so the source tree stays clean.
+ui/Makefile: ui/qt.pro
+	@mkdir -p $(BUILD)
+	cd ui && $(QMAKE) -spec $(MKTARGET) -o $(abspath $(BUILD))/Makefile qt.pro
+
+$(TARGET): ui/Makefile $(BUILD)/libbusiness.a
+	$(MAKE) -C $(BUILD)
 	@echo "Build OK: $(TARGET)"
 	@file $(TARGET)
 
--include $(DEPS)
+# ---- deploy ---------------------------------------------------------------
+deploy: $(TARGET)
+	adb push $(TARGET) /root/qt_app
+	adb shell "env QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0 timeout 40 /root/qt_app"
+
+# ---- rollback -------------------------------------------------------------
+lvgl-backup:
+	@echo "LVGL backup is at: /home/lc/lvgl_backup_20261203/"
+	@echo "Restore steps:"
+	@echo "  1) rm -rf usrcode/ui && cp -a /home/lc/lvgl_backup_20261203/ui usrcode/ui"
+	@echo "  2) cp -a /home/lc/lvgl_backup_20261203/main.c  usrcode/main.c"
+	@echo "  3) cp -a /home/lc/lvgl_backup_20261203/Makefile usrcode/Makefile"
+	@echo "  4) cp -a /home/lc/lvgl_backup_20261203/assets usrcode/assets"
+	@echo "  5) cp -a /home/lc/lvgl_backup_20261203/lv_conf.h usrcode/lv_conf.h"
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) ui/build ui/Makefile ui/.qmake.stash
+	rm -f ui/*.o ui/moc_* ui/qrc_*
 
-.PHONY: all clean
+.PHONY: all business deploy lvgl-backup clean
