@@ -2,6 +2,7 @@
 #define DASHBOARD_H
 
 #include <QWidget>
+#include <QPixmap>
 
 class FlashLabel;
 class SwitchBox;
@@ -13,6 +14,9 @@ class Dashboard : public QWidget
 public:
     explicit Dashboard(QWidget *parent = nullptr);
 
+protected:
+    void paintEvent(QPaintEvent *) override;
+
 private:
     void syncDevices(void);
     void syncEnv(void);
@@ -23,6 +27,7 @@ private:
     FlashLabel *m_air_state;
     SwitchBox  *m_led_sw;
     SwitchBox  *m_air_sw;
+    QPixmap    *m_shadow;   /* 卡片投影，首次绘制时预渲染一次 */
 };
 
 #endif /* DASHBOARD_H */

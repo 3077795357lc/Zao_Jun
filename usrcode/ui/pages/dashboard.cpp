@@ -4,6 +4,8 @@
 #include "widgets/switchbox.h"
 
 #include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
 #include <QTimer>
 
 extern "C" {
@@ -13,12 +15,20 @@ extern "C" {
 #include "net/mqtt_client.h"
 }
 
+/* 卡片几何集中定义：投影要往外扩 10px，所以卡片必须离页面边缘留出余量，
+ * 否则投影会被控件边界裁掉（表现为卡片下方/左右没阴影、边框像被切断）。 */
+/* 高度按内容算：hero 里「温度/湿度」标签在 y=160 处、高 28，
+ * 卡片至少要 190 才不会切到；这里给到 192 留 4px 余量。 */
+static const QRect kHeroRect( 14,   8, 844, 192);
+static const QRect kLedRect ( 14, 210, 414, 194);
+static const QRect kAirRect (444, 210, 414, 194);
+
 static QWidget *makeCard(QWidget *parent, const QRect &geo)
 {
     QWidget *card = new QWidget(parent);
     card->setGeometry(geo);
-    card->setStyleSheet(QString("background:#%1;border-radius:24px;")
-                        .arg(COLOR_CARD, 6, 16, QChar('0')));
+    card->setObjectName("glassCard");
+    card->setStyleSheet(glassStyleSheet(24));
     return card;
 }
 
@@ -31,13 +41,55 @@ static QLabel *makeCaption(QWidget *parent, const QString &text, int x, int y, i
     return lab;
 }
 
+
+/* 卡片投影：只算一次，缓存成与页面等大的透明贴图。
+ * 每帧重画 3 张卡 × 14 层圆角矩形在 6ULL 上太贵。 */
+void Dashboard::paintEvent(QPaintEvent *)
+{
+    if (m_shadow == nullptr) {
+        m_shadow = new QPixmap(size());
+        m_shadow->fill(Qt::transparent);
+
+        QPainter sp(m_shadow);
+        sp.setRenderHint(QPainter::Antialiasing);
+        sp.setPen(Qt::NoPen);
+
+        const QRect cards[3] = { kHeroRect, kLedRect, kAirRect };
+
+        /* 投影只画在卡片外侧：卡片本身是半透明的，
+         * 若把深色投影压在它下面会透上来，整张卡发灰。 */
+        QPainterPath region;
+        region.addRect(QRectF(m_shadow->rect()));
+        QPainterPath holes;
+        for (int i = 0; i < 3; ++i)
+            holes.addRoundedRect(QRectF(cards[i]), 24, 24);
+        sp.setClipPath(region.subtracted(holes));
+
+        for (int i = 0; i < 3; ++i) {
+            for (int s = 10; s > 0; --s) {
+                const qreal t = 1.0 - qreal(s) / 10.0;
+                QColor c(126, 92, 60, int(62 * t * t));
+                if (c.alpha() <= 0)
+                    continue;
+                sp.setBrush(c);
+                sp.drawRoundedRect(QRectF(cards[i]).adjusted(-s, -s + 5, s, s + 5),
+                                   24 + s, 24 + s);
+            }
+        }
+    }
+
+    QPainter p(this);
+    p.drawPixmap(0, 0, *m_shadow);
+}
+
 Dashboard::Dashboard(QWidget *parent)
     : QWidget(parent)
+    , m_shadow(nullptr)
 {
     setStyleSheet("background:transparent;");
 
     /* ---------- Hero 卡：环境信息 ---------- */
-    QWidget *hero = makeCard(this, QRect(0, 0, 872, 196));
+    QWidget *hero = makeCard(this, kHeroRect);
 
     QLabel *t1 = new QLabel(QString::fromUtf8("环境信息"), hero);
     t1->setGeometry(28, 20, 300, 30);
@@ -68,7 +120,7 @@ Dashboard::Dashboard(QWidget *parent)
     makeCaption(hero, QString::fromUtf8("湿度"), 332, 160);
 
     /* ---------- 设备卡：灯具 ---------- */
-    QWidget *led = makeCard(this, QRect(0, 212, 424, 206));
+    QWidget *led = makeCard(this, kLedRect);
     makeCaption(led, QString::fromUtf8("灯具"), 24, 18);
     m_led_state = new FlashLabel(led);
     m_led_state->setGeometry(24, 48, 200, 70);
@@ -79,7 +131,7 @@ Dashboard::Dashboard(QWidget *parent)
     m_led_sw->move(24, 138);
 
     /* ---------- 设备卡：空调 ---------- */
-    QWidget *air = makeCard(this, QRect(448, 212, 424, 206));
+    QWidget *air = makeCard(this, kAirRect);
     makeCaption(air, QString::fromUtf8("空调"), 24, 18);
     m_air_state = new FlashLabel(air);
     m_air_state->setGeometry(24, 48, 200, 70);

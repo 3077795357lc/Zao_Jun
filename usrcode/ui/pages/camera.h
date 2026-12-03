@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QStringList>
 #include <QElapsedTimer>
+#include <QPixmap>
 
 class QLabel;
 class QPushButton;
@@ -69,6 +70,8 @@ private:
     QTimer      *m_timer;
 
     /* ---- 实时画面 ---- */
+    QPixmap     *m_btnShadow;    /* 按钮投影，首次绘制时预渲染一次 */
+
     QImage       m_frame;        /* 包裹 camera_monitor 缓冲区的视图，不拥有像素 */
     const uchar *m_last_pixels;  /* 上一次显示的缓冲指针，用于判断新帧 */
     bool         m_has_frame;

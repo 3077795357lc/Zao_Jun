@@ -9,6 +9,8 @@
 #include <QDateTime>
 #include <QLabel>
 #include <QPainter>
+#include <QLinearGradient>
+#include <QRadialGradient>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVariantAnimation>
@@ -33,6 +35,7 @@ public:
         setCheckable(true);
         setFixedSize(52, 52);
         setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
     }
 
 protected:
@@ -42,11 +45,23 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
 
         if (isChecked()) {
+            /* 侧栏底色是浅橙，橙色块放上去对比不足，
+             * 选中态反转成「白底 + 橙图标」，一眼就能看出当前页 */
             p.setPen(Qt::NoPen);
-            p.setBrush(themeColor(COLOR_ACCENT));
+            p.setBrush(QColor(255, 255, 255, 240));
             p.drawRoundedRect(rect(), 16, 16);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(255, 255, 255, 255), 1));
+            p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
+        } else {
+            /* 未选中同样画一层半透明玻璃底：6 个都是可点控件，
+             * 不该只有选中那个看起来像按钮 */
+            p.setPen(QPen(QColor(255, 255, 255, 150), 1));
+            p.setBrush(QColor(255, 255, 255, 78));
+            p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
         }
-        const QColor c = isChecked() ? QColor(0xFFFFFF) : themeColor(COLOR_TEXT_DIM);
+        /* 浅橙底色上用深棕图标，比原来的浅棕更清楚 */
+        const QColor c = isChecked() ? themeColor(COLOR_ACCENT) : themeColor(COLOR_TEXT);
         drawIcon(p, m_kind, rect().adjusted(14, 14, -14, -14), c);
     }
 
@@ -68,9 +83,17 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+
         QColor c = themeColor(COLOR_BG);
         c.setAlphaF(qBound(0.0, alpha, 1.0));
-        p.fillRect(rect(), c);
+
+        /* 必须画成圆角：fillRect 会先盖出一个直角方块，
+         * 淡出时再露出下面的圆角卡片，看起来就是「先直角后闪成圆角」。
+         * 圆角半径与内容区卡片（glassStyleSheet(24)）保持一致。 */
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 24, 24);
     }
 };
 
@@ -110,15 +133,34 @@ void Shell::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     if (m_background == nullptr) {
-        /* 背景与淡格栅只画一次，之后整帧贴图 */
+        /* 背景只画一次，之后整帧贴图。
+         * 用「暖色渐变 + 几团径向光斑」打底，页面上的玻璃卡才能透出底色，
+         * 呈现磨砂质感。光斑用径向渐变的自然衰减代替高斯模糊，
+         * 启动时算一次，运行期只是贴图。
+         * 原先还叠过一层 64px 淡格栅，实测整屏像方格纸，已去掉。 */
         m_background = new QPixmap(size());
         QPainter bp(m_background);
-        bp.fillRect(rect(), themeColor(COLOR_BG));
-        bp.setPen(QPen(themeColor(COLOR_LATTICE), 1));
-        for (int x = 0; x < width(); x += 64)
-            bp.drawLine(x, 0, x, height());
-        for (int y = 0; y < height(); y += 64)
-            bp.drawLine(0, y, width(), y);
+        bp.setRenderHint(QPainter::Antialiasing);
+
+        QLinearGradient bgGrad(0, 0, width(), height());
+        bgGrad.setColorAt(0.0, QColor(0xFF, 0xFB, 0xF4));
+        bgGrad.setColorAt(0.55, QColor(0xFB, 0xF1, 0xE2));
+        bgGrad.setColorAt(1.0, QColor(0xF3, 0xE2, 0xC8));
+        bp.fillRect(rect(), bgGrad);
+
+        const struct { qreal x, y, r; int rr, gg, bb, aa; } blobs[] = {
+            { 0.06, 0.05, 0.44, 255, 186, 116, 118 },
+            { 0.96, 0.92, 0.42, 255, 214, 162, 108 },
+            { 0.52, 1.05, 0.40, 255, 236, 206,  92 },
+            { 0.78, 0.06, 0.30, 255, 205, 150,  70 },
+        };
+        for (unsigned i = 0; i < sizeof(blobs) / sizeof(blobs[0]); ++i) {
+            QRadialGradient g(QPointF(width() * blobs[i].x, height() * blobs[i].y),
+                              width() * blobs[i].r);
+            g.setColorAt(0.0, QColor(blobs[i].rr, blobs[i].gg, blobs[i].bb, blobs[i].aa));
+            g.setColorAt(1.0, QColor(blobs[i].rr, blobs[i].gg, blobs[i].bb, 0));
+            bp.fillRect(rect(), QBrush(g));
+        }
     }
     p.drawPixmap(0, 0, *m_background);
 }
@@ -160,8 +202,10 @@ void Shell::buildRail(void)
 {
     m_rail = new QWidget(this);
     m_rail->setGeometry(16, 16, 80, 568);
-    m_rail->setStyleSheet(QString("background:#%1;border-radius:26px;")
-                          .arg(COLOR_SIDEBAR, 6, 16, QChar('0')));
+    /* 浅橙半透明底：比纯白更暖，和主题色的关系更明确 */
+    m_rail->setStyleSheet("background:rgba(232,170,96,150);"
+                          "border:1px solid rgba(255,255,255,176);"
+                          "border-radius:26px;");
 
     for (int i = 0; i < kPageCount; ++i) {
         IconButton *btn = new IconButton(kPageIcons[i], m_rail);
@@ -193,8 +237,8 @@ void Shell::buildContent(void)
         }
 
         QWidget *page = new QWidget(m_stack);
-        page->setStyleSheet(QString("background:#%1;border-radius:24px;")
-                            .arg(COLOR_CARD, 6, 16, QChar('0')));
+        page->setObjectName("glassCard");
+        page->setStyleSheet(glassStyleSheet(24));
         QLabel *lab = new QLabel(QString::fromUtf8(kPageNames[i]) +
                                  QString::fromUtf8(" · 建设中"), page);
         lab->setAlignment(Qt::AlignCenter);

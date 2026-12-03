@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QDateTime>
 #include <QMouseEvent>
+#include <QPainterPath>
 #include <QShowEvent>
 #include <QHideEvent>
 
@@ -31,10 +32,14 @@ extern "C" {
  *   高度 418，上下各留 6 => 406
  *   640x480 等比适应 616x406 -> 高受限：406 * 640/480 = 541 宽
  * ------------------------------------------------------------------ */
-#define BTN_W        240
+/* 按钮要离页面边缘留出余量：投影往外扩 9px，贴边就会被控件边界裁掉，
+ * 表现为左侧/顶部没有阴影、边框像被切断。
+ * 宽度相应收到 228，右边缘仍是 240，不会压到预览区（从 256 开始）。 */
+#define BTN_X        12
+#define BTN_W        228
 #define BTN_H        56
 #define BTN_GAP      12
-#define BTN_TOP      4
+#define BTN_TOP      12
 #define REFRESH_MS   33
 
 #define PREVIEW_X    256
@@ -54,6 +59,7 @@ Camera::Camera(QWidget *parent)
     , m_in_album(false)
     , m_album_index(0)
     , m_timer(nullptr)
+    , m_btnShadow(nullptr)
 {
     setStyleSheet("background:transparent;");
 
@@ -78,15 +84,19 @@ Camera::~Camera()
 static QPushButton *makeButton(QWidget *parent, const QString &text, int top)
 {
     QPushButton *b = new QPushButton(text, parent);
-    b->setGeometry(0, top, BTN_W, BTN_H);
+    b->setGeometry(BTN_X, top, BTN_W, BTN_H);
     b->setCursor(Qt::PointingHandCursor);
+    /* 触摸界面不需要键盘焦点，否则第一按钮会带一圈虚线焦点框 */
+    b->setFocusPolicy(Qt::NoFocus);
     b->setStyleSheet(QString(
         "QPushButton{"
-        "  background:#%1; border:none; border-radius:16px;"
-        "  color:#%2; font-size:22px;"
+        "  background:rgba(255,255,255,180);"
+        "  border:1px solid rgba(255,255,255,222); border-radius:16px;"
+        "  color:#%1; font-size:22px;"
         "}"
-        "QPushButton:pressed{ background:#%3; }")
-        .arg(hexStr(COLOR_SIDEBAR), hexStr(COLOR_TEXT), hexStr(COLOR_LATTICE)));
+        "QPushButton:pressed{ background:rgba(255,255,255,120); }"
+        "QPushButton:focus{ outline:none; }")
+        .arg(hexStr(COLOR_TEXT)));
     return b;
 }
 
@@ -99,13 +109,15 @@ static QPushButton *makeArrowButton(QWidget *parent, const QString &symbol)
     b->setCursor(Qt::PointingHandCursor);
     b->setStyleSheet(QString(
         "QPushButton{"
-        "  background:#%1; border:none; border-radius:26px;"
-        "  color:#%2; font-size:30px; padding-bottom:4px;"
+        "  background:rgba(255,255,255,190);"
+        "  border:1px solid rgba(255,255,255,226); border-radius:26px;"
+        "  color:#%1; font-size:30px; padding-bottom:4px;"
         "}"
-        "QPushButton:pressed{ background:#%3; }"
-        "QPushButton:disabled{ background:#%4; color:#%5; }")
-        .arg(hexStr(COLOR_SIDEBAR), hexStr(COLOR_TEXT), hexStr(COLOR_LATTICE),
-             hexStr(COLOR_ROW), hexStr(COLOR_SW_OFF)));
+        "QPushButton:pressed{ background:rgba(255,255,255,130); }"
+        "QPushButton:disabled{ background:rgba(255,255,255,90);"
+        "                      color:rgba(166,124,82,140); }"
+        "QPushButton:focus{ outline:none; }")
+        .arg(hexStr(COLOR_TEXT)));
     return b;
 }
 
@@ -147,7 +159,7 @@ void Camera::buildControls(void)
 
     top += BTN_H + BTN_GAP;
     m_state = new QLabel(this);
-    m_state->setGeometry(0, top, BTN_W, 180);
+    m_state->setGeometry(BTN_X, top, BTN_W, 180);
     m_state->setWordWrap(true);
     m_state->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     m_state->setStyleSheet(QString("color:#%1;font-size:16px;background:transparent;")
@@ -443,10 +455,54 @@ void Camera::setHint(const QString &text)
 void Camera::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    /* 按钮投影：与主界面卡片同一套做法，预渲染一次后整帧贴图。
+     * 4 个按钮位固定，「相册」与「返回」共用同一块位置，一张图即可覆盖。 */
+    if (m_btnShadow == nullptr) {
+        m_btnShadow = new QPixmap(size());
+        m_btnShadow->fill(Qt::transparent);
+
+        QPainter sp(m_btnShadow);
+        sp.setRenderHint(QPainter::Antialiasing);
+        sp.setPen(Qt::NoPen);
+
+        const QRect btns[4] = {
+            QRect(BTN_X, BTN_TOP,                          BTN_W, BTN_H),
+            QRect(BTN_X, BTN_TOP + (BTN_H + BTN_GAP),      BTN_W, BTN_H),
+            QRect(BTN_X, BTN_TOP + (BTN_H + BTN_GAP) * 2,  BTN_W, BTN_H),
+            QRect(BTN_X, BTN_TOP + (BTN_H + BTN_GAP) * 3,  BTN_W, BTN_H),
+        };
+
+        /* 挖掉按钮内部：按钮半透明，投影压在下面会透上来发灰 */
+        QPainterPath region;
+        region.addRect(QRectF(m_btnShadow->rect()));
+        QPainterPath holes;
+        for (int i = 0; i < 4; ++i)
+            holes.addRoundedRect(QRectF(btns[i]), 16, 16);
+        sp.setClipPath(region.subtracted(holes));
+
+        for (int i = 0; i < 4; ++i) {
+            for (int s = 9; s > 0; --s) {
+                const qreal t = 1.0 - qreal(s) / 9.0;
+                QColor c(126, 92, 60, int(58 * t * t));
+                if (c.alpha() <= 0)
+                    continue;
+                sp.setBrush(c);
+                sp.drawRoundedRect(QRectF(btns[i]).adjusted(-s, -s + 4, s, s + 4),
+                                   16 + s, 16 + s);
+            }
+        }
+    }
+    p.drawPixmap(0, 0, *m_btnShadow);
 
     const QRect frame(PREVIEW_X, PREVIEW_Y, PREVIEW_W, PREVIEW_H);
 
-    /* 画布底色：纯黑 */
+    /* 预览区做成圆角黑卡：视频画面本身不叠任何蒙版 */
+    QPainterPath previewClip;
+    previewClip.addRoundedRect(QRectF(frame), 20, 20);
+    p.save();
+    p.setClipPath(previewClip);
     p.fillRect(frame, Qt::black);
 
     if (m_in_album) {
@@ -493,9 +549,12 @@ void Camera::paintEvent(QPaintEvent *)
         }
     }
 
-    /* 细边框 */
+    p.restore();
+
+    /* 预览区圆角描边 */
+    p.setBrush(Qt::NoBrush);
     p.setPen(QPen(themeColor(COLOR_LATTICE), 2));
-    p.drawRect(frame.adjusted(0, 0, -1, -1));
+    p.drawRoundedRect(QRectF(frame).adjusted(1, 1, -1, -1), 20, 20);
 }
 
 /* ---------------------------- 事件 ---------------------------- */

@@ -2,6 +2,8 @@
 #include "theme.h"
 
 #include <QPainter>
+#include <QLinearGradient>
+#include <QRadialGradient>
 #include <QSignalBlocker>
 #include <QVariantAnimation>
 
@@ -52,19 +54,47 @@ void SwitchBox::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(Qt::NoPen);
 
-    const QColor off = themeColor(COLOR_SW_OFF);
-    const QColor on  = themeColor(COLOR_SW_ON);
+    const QRectF track = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+    const qreal radius = track.height() / 2.0;
+
+    /* 轨道：半透明底 + 上缘高光 + 白描边，做成玻璃质感 */
+    const QColor off(0xCD, 0xBB, 0xA6, 190);
+    const QColor on (0x4C, 0xAF, 0x50, 230);
     const QColor bg(off.red()   + (on.red()   - off.red())   * m_progress,
                     off.green() + (on.green() - off.green()) * m_progress,
-                    off.blue()  + (on.blue()  - off.blue())  * m_progress);
-    p.setBrush(bg);
-    p.drawRoundedRect(rect(), height() / 2.0, height() / 2.0);
+                    off.blue()  + (on.blue()  - off.blue())  * m_progress,
+                    off.alpha() + (on.alpha() - off.alpha()) * m_progress);
 
-    const qreal d = height() - 8.0;
-    const qreal margin = 4.0;
-    const qreal x = margin + m_progress * (width() - d - 2.0 * margin);
-    p.setBrush(QColor(0xFFFFFF));
-    p.drawEllipse(QRectF(x, margin, d, d));
+    p.setPen(Qt::NoPen);
+    p.setBrush(bg);
+    p.drawRoundedRect(track, radius, radius);
+
+    QLinearGradient hl(track.topLeft(), track.bottomLeft());
+    hl.setColorAt(0.0, QColor(255, 255, 255, 105));
+    hl.setColorAt(0.48, QColor(255, 255, 255, 0));
+    p.setBrush(hl);
+    p.drawRoundedRect(track, radius, radius);
+
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(255, 255, 255, 215), 1.5));
+    p.drawRoundedRect(track, radius, radius);
+
+    /* 旋钮：先落一层投影再画本体，最后加一点高光 */
+    const qreal d = track.height() - 7.0;
+    const qreal m = 3.5;
+    const qreal x = m + m_progress * (track.width() - d - 2.0 * m);
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(90, 62, 32, 55));
+    p.drawEllipse(QRectF(x, m + 1.5, d, d));
+
+    p.setBrush(Qt::white);
+    p.drawEllipse(QRectF(x, m, d, d));
+
+    QRadialGradient kg(QPointF(x + d * 0.34, m + d * 0.30), d * 0.72);
+    kg.setColorAt(0.0, QColor(255, 255, 255, 255));
+    kg.setColorAt(1.0, QColor(255, 255, 255, 0));
+    p.setBrush(kg);
+    p.drawEllipse(QRectF(x, m, d, d));
 }
