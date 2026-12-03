@@ -2,6 +2,7 @@
 #include "theme.h"
 #include "widgets/icons.h"
 #include "pages/dashboard.h"
+#include "pages/camera.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -178,6 +179,12 @@ void Shell::buildContent(void)
     m_stack->addWidget(new Dashboard(m_stack));      /* 0：主界面 */
 
     for (int i = 1; i < kPageCount; ++i) {
+        /* 3 = 查看摄像头：已迁移为 Qt 实现 */
+        if (i == 3) {
+            m_stack->addWidget(new Camera(m_stack));
+            continue;
+        }
+
         QWidget *page = new QWidget(m_stack);
         page->setStyleSheet(QString("background:#%1;border-radius:24px;")
                             .arg(COLOR_CARD, 6, 16, QChar('0')));

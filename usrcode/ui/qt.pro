@@ -13,6 +13,7 @@ SOURCES += \
     input/evdevtouch.cpp \
     shell.cpp \
     pages/dashboard.cpp \
+    pages/camera.cpp \
     widgets/icons.cpp \
     widgets/switchbox.cpp \
     widgets/flashlabel.cpp
@@ -21,6 +22,7 @@ HEADERS += \
     input/evdevtouch.h \
     shell.h \
     pages/dashboard.h \
+    pages/camera.h \
     widgets/icons.h \
     widgets/switchbox.h \
     widgets/flashlabel.h
