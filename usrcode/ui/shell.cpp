@@ -3,6 +3,7 @@
 #include "widgets/icons.h"
 #include "pages/dashboard.h"
 #include "pages/camera.h"
+#include "pages/audio.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -182,6 +183,12 @@ void Shell::buildContent(void)
         /* 3 = 查看摄像头：已迁移为 Qt 实现 */
         if (i == 3) {
             m_stack->addWidget(new Camera(m_stack));
+            continue;
+        }
+
+        /* 4 = 音频播放：已迁移为 Qt 实现 */
+        if (i == 4) {
+            m_stack->addWidget(new Audio(m_stack));
             continue;
         }
 

@@ -15,7 +15,14 @@ enum class IconKind {
     Music,
     Clock,
     Sun,
-    Snow
+    Snow,
+    /* 音频页媒体控制 */
+    Play,
+    Pause,
+    Prev,
+    Next,
+    VolDown,
+    VolUp
 };
 
 void drawIcon(QPainter &p, IconKind kind, const QRectF &rect, const QColor &color);

@@ -14,6 +14,7 @@ SOURCES += \
     shell.cpp \
     pages/dashboard.cpp \
     pages/camera.cpp \
+    pages/audio.cpp \
     pages/photostore.cpp \
     widgets/icons.cpp \
     widgets/switchbox.cpp \
@@ -24,6 +25,7 @@ HEADERS += \
     shell.h \
     pages/dashboard.h \
     pages/camera.h \
+    pages/audio.h \
     pages/photostore.h \
     widgets/icons.h \
     widgets/switchbox.h \

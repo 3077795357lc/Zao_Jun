@@ -90,6 +90,73 @@ void drawIcon(QPainter &p, IconKind kind, const QRectF &rect, const QColor &colo
         }
         break;
     }
+
+    /* ---------------- 音频页媒体控制 ---------------- */
+    case IconKind::Play: {
+        QPainterPath tri;
+        tri.moveTo(cx - r * 0.55, cy - r * 0.9);
+        tri.lineTo(cx - r * 0.55, cy + r * 0.9);
+        tri.lineTo(cx + r * 0.95, cy);
+        tri.closeSubpath();
+        p.fillPath(tri, color);
+        break;
+    }
+    case IconKind::Pause: {
+        const qreal bw = r * 0.34;
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawRoundedRect(QRectF(cx - r * 0.62, cy - r * 0.85, bw, r * 1.7), bw * 0.4, bw * 0.4);
+        p.drawRoundedRect(QRectF(cx + r * 0.28, cy - r * 0.85, bw, r * 1.7), bw * 0.4, bw * 0.4);
+        break;
+    }
+    case IconKind::Prev: {
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawRoundedRect(QRectF(cx - r * 0.95, cy - r * 0.85, r * 0.28, r * 1.7),
+                          r * 0.1, r * 0.1);
+        QPainterPath tri;
+        tri.moveTo(cx + r * 0.85, cy - r * 0.85);
+        tri.lineTo(cx + r * 0.85, cy + r * 0.85);
+        tri.lineTo(cx - r * 0.5, cy);
+        tri.closeSubpath();
+        p.fillPath(tri, color);
+        break;
+    }
+    case IconKind::Next: {
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawRoundedRect(QRectF(cx + r * 0.67, cy - r * 0.85, r * 0.28, r * 1.7),
+                          r * 0.1, r * 0.1);
+        QPainterPath tri;
+        tri.moveTo(cx - r * 0.85, cy - r * 0.85);
+        tri.lineTo(cx - r * 0.85, cy + r * 0.85);
+        tri.lineTo(cx + r * 0.5, cy);
+        tri.closeSubpath();
+        p.fillPath(tri, color);
+        break;
+    }
+    case IconKind::VolDown:
+    case IconKind::VolUp: {
+        /* 喇叭本体 */
+        QPainterPath spk;
+        spk.moveTo(cx - r * 0.95, cy - r * 0.28);
+        spk.lineTo(cx - r * 0.55, cy - r * 0.28);
+        spk.lineTo(cx - r * 0.1,  cy - r * 0.75);
+        spk.lineTo(cx - r * 0.1,  cy + r * 0.75);
+        spk.lineTo(cx - r * 0.55, cy + r * 0.28);
+        spk.lineTo(cx - r * 0.95, cy + r * 0.28);
+        spk.closeSubpath();
+        p.fillPath(spk, color);
+
+        /* 右侧减号 / 加号 */
+        p.setPen(QPen(color, w, Qt::SolidLine, Qt::RoundCap));
+        const qreal sx = cx + r * 0.42;
+        p.drawLine(QPointF(sx, cy), QPointF(sx + r * 0.52, cy));
+        if (kind == IconKind::VolUp)
+            p.drawLine(QPointF(sx + r * 0.26, cy - r * 0.26),
+                       QPointF(sx + r * 0.26, cy + r * 0.26));
+        break;
+    }
     }
 
     p.restore();

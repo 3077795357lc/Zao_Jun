@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <cstddef>
+#include <cstdio>
 
 extern "C" {
 #include "hardware/gpio.h"
@@ -10,6 +11,7 @@ extern "C" {
 #include "data/env_status.h"
 #include "net/ntp.h"
 #include "net/mqtt_client.h"
+#include "audio/audio_player.h"
 }
 
 static volatile bool g_running = false;
@@ -44,6 +46,11 @@ void business_start(void)
     dev_status_init();
     env_status_init();
 
+    /* 音频播放器：加载歌单、打开硬件 Mixer、起播放线程。
+     * 失败不影响其它功能，音频页会显示只读状态。 */
+    if (audio_player_init("/root/music/playlist.txt") != 0)
+        fprintf(stderr, "audio: 播放器初始化失败，音频页进入只读状态\n");
+
     g_running = true;
     if (pthread_create(&g_env_tid, nullptr, env_sampler, nullptr) == 0)
         g_env_started = true;
@@ -61,4 +68,6 @@ void business_stop(void)
     }
 
     mqtt_client_stop();
+
+    audio_player_shutdown();
 }
