@@ -1,0 +1,132 @@
+#!/bin/sh
+#
+# S41wifi —— 开机自动连接手机热点
+#
+# 配套文件：
+#   /etc/wpa_supplicant.conf              热点 SSID / 密码（本脚本不修改它）
+#   /lib/modules/4.9.88/extra/8723bu.ko   RTL8723BU 无线驱动
+#
+# 为什么需要这个脚本（都是实测踩出来的）：
+#   1) 8723bu.ko 默认不随开机加载，不加载就没有 wlan0；
+#   2) 8723bu 是厂商驱动，启动 wpa_supplicant 前必须先把 wlan0 置为
+#      down 的干净状态，否则驱动返回 -114(-EALREADY，"Operation already
+#      in progress")，表现为反复关联失败、连不上；
+#   3) 必须等四次握手完成(wpa_state=COMPLETED)再跑 udhcpc，
+#      否则拿不到动态 IP。
+#
+# 等握手 + 取 IP 放在后台执行，避免热点不在时拖慢开机。
+
+IFACE=wlan0
+WIFI_KO=/lib/modules/4.9.88/extra/8723bu.ko
+WPA_CONF=/etc/wpa_supplicant.conf
+LOG=/tmp/wifi.log
+
+ASSOC_TIMEOUT=120   # 等握手完成的最长秒数
+DHCP_RETRY=3        # 取 IP 失败重试次数
+
+log() { echo "$@" >> "$LOG"; }
+
+# 加载无线驱动，并等 wlan0 出现
+load_driver() {
+    if lsmod | grep -q '^8723bu'; then
+        log "wifi: 8723bu 驱动已在位"
+    else
+        insmod "$WIFI_KO" >>"$LOG" 2>&1 || { log "wifi: insmod $WIFI_KO 失败"; return 1; }
+        log "wifi: 已加载 $WIFI_KO"
+    fi
+
+    i=0
+    while [ $i -lt 10 ]; do
+        [ -d "/sys/class/net/$IFACE" ] && return 0
+        sleep 1
+        i=$((i + 1))
+    done
+    log "wifi: 驱动已加载但 $IFACE 未出现"
+    return 1
+}
+
+# 后台任务：等握手完成 -> 取 IP
+connect_bg() {
+    i=0
+    state=""
+    while [ $i -lt "$ASSOC_TIMEOUT" ]; do
+        state=$(wpa_cli -i "$IFACE" status 2>/dev/null | sed -n 's/^wpa_state=//p')
+        [ "$state" = "COMPLETED" ] && break
+        sleep 1
+        i=$((i + 1))
+    done
+
+    if [ "$state" != "COMPLETED" ]; then
+        log "wifi: ${ASSOC_TIMEOUT}s 内未完成握手 (state=$state)，确认手机热点已打开且信号可达"
+        return 1
+    fi
+    log "wifi: 已连接，wpa_state=COMPLETED"
+
+    i=0
+    while [ $i -lt "$DHCP_RETRY" ]; do
+        if udhcpc -i "$IFACE" -n -q -t 8 >>"$LOG" 2>&1; then
+            log "wifi: 已获取 IP"
+            return 0
+        fi
+        sleep 3
+        i=$((i + 1))
+    done
+    log "wifi: DHCP 获取 IP 失败"
+    return 1
+}
+
+start() {
+    echo "Starting wifi: "
+    : > "$LOG"
+
+    if [ ! -f "$WPA_CONF" ]; then
+        log "wifi: 缺少 $WPA_CONF"
+        echo "FAIL"
+        return 1
+    fi
+
+    load_driver || { echo "FAIL"; return 1; }
+
+    # 清掉可能残留的实例，并让 wlan0 回到 down 的干净状态（关键的一步）
+    killall wpa_supplicant 2>/dev/null
+    sleep 1
+    ifconfig "$IFACE" down 2>/dev/null
+    sleep 1
+
+    wpa_supplicant -B -i "$IFACE" -c "$WPA_CONF" -f "$LOG" || {
+        log "wifi: wpa_supplicant 启动失败"
+        echo "FAIL"
+        return 1
+    }
+
+    connect_bg &
+    echo "OK"
+    return 0
+}
+
+stop() {
+    echo "Stopping wifi: "
+    killall wpa_supplicant 2>/dev/null
+    ifconfig "$IFACE" down 2>/dev/null
+    echo "OK"
+}
+
+case "$1" in
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
+    restart|reload)
+        stop
+        sleep 1
+        start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit $?
