@@ -14,6 +14,7 @@ SOURCES += \
     shell.cpp \
     pages/dashboard.cpp \
     pages/camera.cpp \
+    pages/photostore.cpp \
     widgets/icons.cpp \
     widgets/switchbox.cpp \
     widgets/flashlabel.cpp
@@ -23,6 +24,7 @@ HEADERS += \
     shell.h \
     pages/dashboard.h \
     pages/camera.h \
+    pages/photostore.h \
     widgets/icons.h \
     widgets/switchbox.h \
     widgets/flashlabel.h
